@@ -1,10 +1,16 @@
-# Firebird para PostgreSQL
+# Resumable Firebird to PostgreSQL migration
 
-Migre o diário de lançamentos de um ERP fictício e confira cada valor no destino. O exemplo exercita lotes, retomada, precisão monetária e conferência individual de saldos.
+[![Ler em português (PT-BR)](docs/readme-pt-br.svg)](README.pt-BR.md)
 
-## Reproduzir localmente
+Move a fictional ERP journal in batches, stop after the first commit and resume from a durable checkpoint. The example has four source events and three final entries. One event updates an existing balance.
 
-Instale Docker com o plugin Compose. Execute na pasta do projeto:
+![Migration report showing checkpoint 2 with BRL 200.50, checkpoint 4 with BRL 225.00 and a repeat run with zero new events](docs/report-en.png)
+
+*Summary of the CLI output. The third run processes no events and preserves all three entries.*
+
+## Run the migration
+
+Use Docker with the Compose plugin and PowerShell in this directory. The [Compose file](compose.yaml) runs [Firebird 5](https://github.com/FirebirdSQL/firebird-docker), PostgreSQL 16 and a Python CLI on a private network. No host database installation is needed.
 
 ```powershell
 docker compose up -d --wait origem destino
@@ -18,16 +24,26 @@ docker compose run --rm cli python -m pytest -q
 docker compose down
 ```
 
-| Etapa em uma base nova | Posição | Lançamentos | Soma |
-|---|---:|---:|---:|
-| Primeiro lote | 2 | 2 | R$ 200,50 |
-| Retomada | 4 | 3 | R$ 225,00 |
-| Nova execução | 4 | 3 | R$ 225,00 |
+## Follow the checkpoint
 
-A terceira carga imprime zero eventos processados. A conferência lista diferenças por ID e sai com código 1 se houver divergências. Para repetir do zero em volumes separados, execute a sequência com outro nome de projeto Compose (`docker compose -p migracao-exemplo2 ...`).
+| Run on fresh volumes | Events processed | Position | Target entries | Balance |
+|---|---:|---:|---:|---:|
+| Stop after one batch | 2 | 2 | 2 | BRL 200.50 |
+| Resume | 2 | 4 | 3 | BRL 225.00 |
+| Repeat | 0 | 4 | 3 | BRL 225.00 |
 
-## Como funciona
+The [source CSV](dados/exemplo/eventos.csv) inserts L-101 for BRL 80.00 and L-102 for BRL 120.50. The second batch replaces L-101 with BRL 85.00 and adds L-103 for BRL 19.50. Check all three values in the [expected result](dados/exemplo/esperado.json).
 
-O carregador de exemplo grava cada versão e o diário imutável em uma transação do Firebird. A migração lê até a maior sequência observada no início, transforma o valor com Decimal e atualiza o destino e sua posição na mesma transação do PostgreSQL. Um bloqueio de linha serializa os consumidores do mesmo fluxo. Os testes usam um esquema PostgreSQL temporário e a origem sintética do projeto.
+To observe an incomplete transfer, run `docker compose run --rm cli python -m migrador conferir` immediately after the first batch. It lists differences by ID and exits with code **1**. After resuming, the same command should return `"diferencas": []` and exit with code **0**.
 
-Os dados em `dados/exemplo/` e as senhas locais do Compose são fictícios. Os bancos só ficam disponíveis na rede interna. A demonstração considera inclusões e alterações, um produtor serializado e uma origem em repouso durante a conferência. [Imagem oficial do Firebird](https://github.com/FirebirdSQL/firebird-docker)
+## How recovery works
+
+1. The loader records every source version and its journal event in a single Firebird transaction. The [migration](migrador/core.py) reads through the highest sequence observed at startup and preserves monetary precision with `Decimal`.
+2. A row lock serializes consumers of the same stream. A newer version updates the target balance. PostgreSQL commits the entries and their checkpoint together.
+3. The [integration tests](tests/test_migracao.py) interrupt the transfer before commit to verify rollback, then check recovery and repeat execution in temporary PostgreSQL schemas.
+
+The lab handles inserts and updates from one serialized producer. Pause source writes during verification. The data and credentials are synthetic. `docker compose down` retains named volumes. For a clean replay, set `$env:COMPOSE_PROJECT_NAME = 'migration-demo-02'` before running the commands again.
+
+---
+
+[**Developer Christian Sousa**](https://christiansousa.dev)
