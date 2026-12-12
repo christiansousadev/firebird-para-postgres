@@ -1,0 +1,39 @@
+services:
+  origem:
+    image: firebirdsql/firebird:5.0.4
+    environment:
+      FIREBIRD_ROOT_PASSWORD: demo-fb-local
+      FIREBIRD_DATABASE: origem.fdb
+    volumes:
+      - origem:/var/lib/firebird/data
+      - ./sql/origem.sql:/docker-entrypoint-initdb.d/01-origem.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "echo 'select count(*) from eventos;' | isql -b -u SYSDBA -p demo-fb-local localhost:/var/lib/firebird/data/origem.fdb"]
+      interval: 3s
+      timeout: 5s
+      retries: 45
+  destino:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: destino
+      POSTGRES_PASSWORD: demo-pg-local
+    volumes:
+      - destino:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-d", "destino"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+  cli:
+    build: .
+    environment:
+      FB_DATABASE: origem:/var/lib/firebird/data/origem.fdb
+      FB_PASSWORD: demo-fb-local
+      PG_DSN: postgresql://postgres:demo-pg-local@destino/destino
+    depends_on:
+      origem: {condition: service_healthy}
+      destino: {condition: service_healthy}
+    profiles: [ferramentas]
+volumes:
+  origem:
+  destino:

@@ -1,0 +1,5 @@
+seq,operacao,id,valor
+1,inclusao,L-101,80.00
+2,inclusao,L-102,120.50
+3,alteracao,L-101,85.00
+4,inclusao,L-103,19.50

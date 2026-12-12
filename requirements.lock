@@ -1,0 +1,4 @@
+firebird-driver==1.10.9
+firebird-base==1.8.0
+psycopg[binary]==3.2.9
+pytest==8.4.1
